@@ -20,6 +20,7 @@ import { dateLabel, eventLabel, eventLabels, isKnownEventType, isKnownStatus, lo
 import { exportMaintenanceReport } from "@/features/maintenance/report";
 
 type DeviceForm = { device_name: string; serial_number: string; owner_name: string; owner_phone: string; location: DeviceLocation; custom_location: string; status: KnownDeviceStatus; notes: string };
+const unknownSerial = "غير معروف";
 const blankDevice: DeviceForm = { device_name: "", serial_number: "", owner_name: "", owner_phone: "", location: "office", custom_location: "", status: "faulty", notes: "" };
 type EventForm = { event_type: Exclude<KnownEventType, "received"> | "custom"; custom_event_type: string; location: DeviceLocation; custom_location: string; status: KnownDeviceStatus | "custom"; custom_status: string; note: string; occurred_at: string };
 const localDateTime = () => {
@@ -49,6 +50,7 @@ export default function Maintenance() {
   const [deviceDialog, setDeviceDialog] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deviceForm, setDeviceForm] = useState<DeviceForm>(blankDevice);
+  const [previousSerial, setPreviousSerial] = useState("");
   const [eventDialog, setEventDialog] = useState(false);
   const [eventForm, setEventForm] = useState<EventForm>({ event_type: "transfer", custom_event_type: "", location: "office", custom_location: "", status: "faulty", custom_status: "", note: "", occurred_at: localDateTime() });
   const [saving, setSaving] = useState(false);
@@ -98,8 +100,9 @@ export default function Maintenance() {
   const stats = useMemo(() => ({ total: devices.length, faulty: devices.filter((d) => d.status === "faulty").length, repairing: devices.filter((d) => d.status === "in_repair").length, repaired: devices.filter((d) => d.status === "repaired" || d.status === "delivered").length }), [devices]);
   const selected = devices.filter((device) => selectedIds.has(device.id));
 
-  const openCreate = () => { setEditingId(null); setDeviceForm(blankDevice); setDeviceDialog(true); };
+  const openCreate = () => { setPreviousSerial(""); setEditingId(null); setDeviceForm(blankDevice); setDeviceDialog(true); };
   const openEdit = (device: MaintenanceDevice) => {
+    setPreviousSerial("");
     setEditingId(device.id);
     setDeviceForm({ device_name: device.device_name, serial_number: device.serial_number, owner_name: device.owner_name, owner_phone: device.owner_phone, location: device.location, custom_location: device.custom_location || "", status: isKnownStatus(device.status) ? device.status : "faulty", notes: device.notes });
     setDeviceDialog(true);
@@ -281,7 +284,22 @@ export default function Maintenance() {
     </DialogContent></Dialog>
 
     <Dialog open={deviceDialog} onOpenChange={setDeviceDialog}><DialogContent dir="rtl" className="max-h-[90vh] overflow-y-auto sm:max-w-xl"><DialogHeader><DialogTitle>{editingId ? "تعديل بيانات الجهاز" : "إضافة جهاز جديد"}</DialogTitle><DialogDescription>{editingId ? "تعديل بيانات التعريف والاتصال. غيّر الموقع والحالة عبر تسجيل حركة ليبقى الخط الزمني صحيحاً." : "يُسجل الاستلام تلقائياً كنقطة أولى في الخط الزمني."}</DialogDescription></DialogHeader>
-      <div className="grid gap-4 py-2 sm:grid-cols-2"><Field label="اسم الجهاز" value={deviceForm.device_name} onChange={(value) => setDeviceForm((f) => ({ ...f, device_name: value }))} /><Field label="الرقم التسلسلي" value={deviceForm.serial_number} onChange={(value) => setDeviceForm((f) => ({ ...f, serial_number: value }))} /><Field label="صاحب الجهاز" value={deviceForm.owner_name} onChange={(value) => setDeviceForm((f) => ({ ...f, owner_name: value }))} /><Field label="رقم الهاتف" value={deviceForm.owner_phone} onChange={(value) => setDeviceForm((f) => ({ ...f, owner_phone: value }))} />
++      <div className="grid gap-4 py-2 sm:grid-cols-2"><Field label="اسم الجهاز" value={deviceForm.device_name} onChange={(value) => setDeviceForm((f) => ({ ...f, device_name: value }))} />
+        <div className="space-y-1.5">
+          <Label htmlFor="maintenance-serial">الرقم التسلسلي</Label>
+          <Input id="maintenance-serial" disabled={deviceForm.serial_number === unknownSerial}
+            value={deviceForm.serial_number} maxLength={200}
+            onChange={(event) => setDeviceForm((form) => ({ ...form, serial_number: event.target.value }))} />
+          <div className="flex items-center gap-2 pt-1">
+            <Checkbox id="serial-unknown" checked={deviceForm.serial_number === unknownSerial}
+              onCheckedChange={(checked) => {
+                if (checked) setPreviousSerial(deviceForm.serial_number);
+                setDeviceForm((form) => ({ ...form, serial_number: checked ? unknownSerial : previousSerial }));
+              }} />
+            <Label htmlFor="serial-unknown" className="cursor-pointer">السيريل غير معروف</Label>
+          </div>
+        </div>
+        <Field label="صاحب الجهاز" value={deviceForm.owner_name} onChange={(value) => setDeviceForm((f) => ({ ...f, owner_name: value }))} /><Field label="رقم الهاتف" value={deviceForm.owner_phone} onChange={(value) => setDeviceForm((f) => ({ ...f, owner_phone: value }))} />
         {!editingId && <><div className="space-y-1.5"><Label>موقع الاستلام</Label><Select value={deviceForm.location} onValueChange={(value: DeviceLocation) => setDeviceForm((f) => ({ ...f, location: value }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{locationOptions.filter(([key]) => key !== "customer").map(([key, label]) => <SelectItem key={key} value={key}>{label}</SelectItem>)}</SelectContent></Select></div><div className="space-y-1.5"><Label>حالة الجهاز</Label><Select value={deviceForm.status} onValueChange={(value: KnownDeviceStatus) => setDeviceForm((f) => ({ ...f, status: value }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{statusOptions.filter(([key]) => key !== "delivered").map(([key, label]) => <SelectItem key={key} value={key}>{label}</SelectItem>)}</SelectContent></Select></div>{deviceForm.location === "custom" && <Field label="اسم الموقع المخصص" value={deviceForm.custom_location} onChange={(value) => setDeviceForm((f) => ({ ...f, custom_location: value }))} />}</>}
         <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="device-notes">ملاحظات الجهاز</Label><Textarea id="device-notes" value={deviceForm.notes} onChange={(event) => setDeviceForm((f) => ({ ...f, notes: event.target.value }))} rows={3} /></div></div>
       <DialogFooter className="gap-2"><Button variant="outline" onClick={() => setDeviceDialog(false)}>إلغاء</Button><Button onClick={requestSave} disabled={saving}>{saving ? "جارٍ الحفظ..." : editingId ? "حفظ التعديل" : "إضافة الجهاز"}</Button></DialogFooter>
