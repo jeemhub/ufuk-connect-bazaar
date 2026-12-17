@@ -1200,6 +1200,29 @@ export type Database = {
         Args: { p_product_id: string }
         Returns: undefined
       }
+      maintenance_apply_change: {
+        Args: {
+          _device_id: string
+          _action: "edit" | "delete" | "restore"
+          _expected_updated_at: string | null
+          _fields?: Json
+          _change_id?: number
+        }
+        Returns: undefined
+      }
+      maintenance_list_changes: {
+        Args: never
+        Returns: {
+          id: number
+          action: "edit" | "delete" | "restore_edit" | "restore_device"
+          changed_at: string
+          device_id: string
+          previous_data: Database["public"]["Tables"]["maintenance_devices"]["Row"] | null
+          next_data: Database["public"]["Tables"]["maintenance_devices"]["Row"] | null
+          current_data: Database["public"]["Tables"]["maintenance_devices"]["Row"] | null
+          event_count: number | null
+        }[]
+      }
       maintenance_record_event: {
         Args: {
           _device_id: string
