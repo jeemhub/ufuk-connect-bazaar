@@ -1,6 +1,8 @@
 import { OptimizeProductImages } from "@/components/admin/OptimizeProductImages";
 import { storageReference } from "@/lib/storageReferences";
 import { StorageImage, StorageLink } from "@/components/site/StorageMedia";
+import { QrCode } from "lucide-react";
+import { ProductLabelsDialog, type LabelSelection } from "@/components/admin/ProductLabelsDialog";
 import { ProductsPdfButton } from "@/components/admin/ProductsPdfButton";
 import { PricingModeSettings } from "@/components/admin/PricingModeSettings";
 import { ParallelPrice } from "@/components/admin/ParallelPrice";
@@ -53,6 +55,7 @@ export default function Products() {
   const { query: exchangeRate } = useExchangeRate();
   const parallelRate = exchangeRate.data?.rate ?? null;
   const [draftPrices, setDraftPrices] = useState({ retail: 0, wholesale: 0, dealer: 0 });
+  const [labelSelection, setLabelSelection] = useState<LabelSelection | null>(null);
   const { rows, loading, refetch } = useAdminProducts();
   const { brands: brandRows } = useBrands({ activeOnly: false });
   const brands = useMemo(() => (brandRows ?? []).map((b) => b.name), [brandRows]);
@@ -334,12 +337,20 @@ export default function Products() {
   return (
     <div className="space-y-6">
       <PricingModeSettings />
+      {labelSelection && <ProductLabelsDialog selection={labelSelection} close={() => setLabelSelection(null)} />}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight md:text-3xl">{t("products_title")}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{t("products_subtitle")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <DropdownMenu dir={lang === "ar" ? "rtl" : "ltr"}>
+            <DropdownMenuTrigger asChild><Button variant="outline" className="gap-2" disabled={loading || !list.length}><QrCode className="h-4 w-4" />{lang === "ar" ? "طباعة الليبلات" : "Print labels"}</Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => setLabelSelection({kind: "all", products: list})}>{lang === "ar" ? "كل المنتجات" : "All products"} ({list.length})</DropdownMenuItem>
+              <DropdownMenuItem disabled={!filtered.length} onSelect={() => setLabelSelection({kind: "filtered", products: filtered})}>{lang === "ar" ? "نتائج الفلترة" : "Filtered products"} ({filtered.length})</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <ProductsPdfButton products={filtered} brand={brand} category={cat} search={search} loading={loading} />
           {isAdmin && <OptimizeProductImages rows={rows} onComplete={refetch} />}
           <DropdownMenu dir={lang === "ar" ? "rtl" : "ltr"}>
@@ -465,6 +476,7 @@ export default function Products() {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-52" onClick={(e) => e.stopPropagation()}>
+                          <DropdownMenuItem onSelect={() => setLabelSelection({kind: "single", products: [p]})}><QrCode className="me-2 h-4 w-4" />{lang === "ar" ? "ليبل QR" : "QR label"}</DropdownMenuItem>
                           <DropdownMenuItem onSelect={() => openEdit(p)}><Pencil className="me-2 h-4 w-4" />{lang === "ar" ? "تعديل المنتج" : "Edit product"}</DropdownMenuItem>
                           <DropdownMenuItem onSelect={() => toggleVisibility(p)}>
                             {p.is_active ? <EyeOff className="me-2 h-4 w-4" /> : <Eye className="me-2 h-4 w-4" />}

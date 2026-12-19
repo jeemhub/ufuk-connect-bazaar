@@ -82,3 +82,15 @@ it("shows progress and prevents duplicate PDF exports until download completes",
  await act(async()=>{finish(1);});
  expect(screen.getByRole("button",{name:"طباعة / تصدير تقرير PDF"})).toBeEnabled();
 });
+
+it("opens a single QR and provides all or filtered label export from admin", async () => {
+  await act(async () => { render(<MemoryRouter><Products /></MemoryRouter>); });
+  fireEvent.keyDown(screen.getByRole("button", { name: "إجراءات المنتج" }), { key: "Enter" });
+  fireEvent.click(screen.getByRole("menuitem", { name: "ليبل QR" }));
+  expect(await screen.findByRole("link", { name: "فتح صفحة المنتج" })).toHaveAttribute("href", "https://ufukalbasra.com/products/p1");
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  fireEvent.keyDown(screen.getByRole("button", { name: "طباعة الليبلات" }), { key: "Enter" });
+  expect(screen.getByRole("menuitem", { name: "كل المنتجات (1)" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("menuitem", { name: "نتائج الفلترة (1)" }));
+  expect(screen.getByRole("button", { name: "تنزيل PDF للطباعة" })).toBeInTheDocument();
+});
