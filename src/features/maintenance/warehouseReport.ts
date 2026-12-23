@@ -1,12 +1,19 @@
 import { jsPDF } from "jspdf";
 import { locationLabel, statusLabel, type MaintenanceDevice } from "./model";
 
-export type WarehouseDirection = "in" | "out";
+const reportTitles = {
+  in: "تم إدخال المواد الآتية إلى المخزن",
+  out: "تم إخراج هذه المواد من المخزن",
+  sent: "تم ارسال هذه المواد",
+  received: "تم استلام هذه المواد",
+};
+export type WarehouseReport = keyof typeof reportTitles | { customTitle: string };
+export const maxTitleLength = 120;
+
 const headings = ["ت", "المادة", "السيريل", "المالك والهاتف", "الحالة والموقع", "الملاحظات"];
 const widths = [38, 174, 104, 129, 108, 157];
 const lineHeight = 21;
-const bodyHeight = 754;
-const maxLines = Math.floor((bodyHeight - 16) / lineHeight);
+const titleLineHeight = 32;
 type Row = { cells: string[][]; height: number };
 
 function wrap(value: string, width: number, context: CanvasRenderingContext2D) {
@@ -34,7 +41,8 @@ function wrap(value: string, width: number, context: CanvasRenderingContext2D) {
   return lines;
 }
 
-function paginate(devices: MaintenanceDevice[], context: CanvasRenderingContext2D) {
+function paginate(devices: MaintenanceDevice[], context: CanvasRenderingContext2D, bodyHeight: number) {
+  const maxLines = Math.floor((bodyHeight - 16) / lineHeight);
   const pages: Row[][] = [[]];
   let remaining = bodyHeight;
   devices.forEach((device, index) => {
@@ -64,22 +72,31 @@ function paginate(devices: MaintenanceDevice[], context: CanvasRenderingContext2
   return pages;
 }
 
-export async function exportWarehouseReport(devices: MaintenanceDevice[], direction: WarehouseDirection) {
+export async function exportWarehouseReport(devices: MaintenanceDevice[], report: WarehouseReport) {
   if (!devices.length) throw new Error("حدّد مادة واحدة على الأقل");
+  const kind = typeof report === "string" ? report : "custom";
+  const title = typeof report === "string" ? reportTitles[report] : report.customTitle.trim().replace(/\s+/g, " ");
+  if (!title) throw new Error("اكتب عنوان التقرير");
+  if (title.length > maxTitleLength) throw new Error(`الحد الأقصى لعنوان التقرير ${maxTitleLength} حرفًا`);
   await document.fonts.ready;
   const pdf = new jsPDF({ format: "a4", unit: "mm", orientation: "portrait", compress: true });
+  pdf.setProperties({ title });
   const canvas = document.createElement("canvas");
   canvas.width = 794 * 2;
   canvas.height = 1123 * 2;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("تعذّر إعداد صفحات التقرير");
   context.scale(2, 2);
+  context.font = "bold 24px Arial";
+  context.direction = "rtl";
+  const titleLines = wrap(title, 710, context);
+  const tableTop = 172 + (titleLines.length - 1) * titleLineHeight;
+  const rowsTop = tableTop + 38;
   context.font = "14px Arial";
   context.textBaseline = "middle";
-  const pages = paginate(devices, context);
+  const pages = paginate(devices, context, 964 - rowsTop);
   const date = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Baghdad" });
-  const title = direction === "in" ? "تم إدخال المواد الآتية إلى المخزن" : "تم إخراج هذه المواد من المخزن";
-  const accent = direction === "in" ? "#115c60" : "#214671";
+  const accent = kind === "in" || kind === "received" ? "#115c60" : "#214671";
   const ink = "#16283c";
   function write(value: string, horizontal: number, vertical: number, size: number,
     alignment: CanvasTextAlign = "right", color = ink, bold = false, leftToRight = false) {
@@ -115,11 +132,13 @@ export async function exportWarehouseReport(devices: MaintenanceDevice[], direct
     write("عدد المواد  " + devices.length, 42, 82, 14, "left");
     context.fillStyle = accent;
     context.fillRect(42, 104, 710, 2);
-    write(title, 397, 138, 24, "center", ink, true);
+    titleLines.forEach((line, index) => {
+      write(line, 397, 138 + index * titleLineHeight, 24, "center", ink, true);
+    });
     context.fillStyle = "#edf2f5";
-    context.fillRect(42, 172, 710, 38);
-    drawRow(headings.map((heading) => [heading]), 172, 38, true);
-    let top = 210;
+    context.fillRect(42, tableTop, 710, 38);
+    drawRow(headings.map((heading) => [heading]), tableTop, 38, true);
+    let top = rowsTop;
     for (const row of rows) {
       drawRow(row.cells, top, row.height);
       top += row.height;
@@ -134,5 +153,5 @@ export async function exportWarehouseReport(devices: MaintenanceDevice[], direct
     write(`صفحة ${pageNumber + 1} من ${pages.length}`, 397, 1070, 13, "center", "#526575");
     pdf.addImage(canvas.toDataURL("image/jpeg", 0.94), "JPEG", 0, 0, 210, 297);
   }
-  pdf.save(`warehouse-${direction}-${date}.pdf`);
+  pdf.save(`warehouse-${kind}-${date}.pdf`);
 }

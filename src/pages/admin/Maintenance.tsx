@@ -1,7 +1,7 @@
 import { StorageLink } from "@/components/site/StorageMedia";
 import { Link } from "react-router-dom";
-import { History, PackageMinus, PackagePlus, Pencil, Trash2 } from "lucide-react";
-import { exportWarehouseReport, type WarehouseDirection } from "@/features/maintenance/warehouseReport";
+import { FilePenLine, History, Inbox, PackageMinus, PackagePlus, Pencil, Send, Trash2 } from "lucide-react";
+import { exportWarehouseReport, maxTitleLength, type WarehouseReport } from "@/features/maintenance/warehouseReport";
 import { ChangeConfirmation, type ChangePrompt } from "@/features/maintenance/ChangeConfirmation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeftRight, ClipboardList, FileDown, MapPin, PackageCheck, Plus, Search, Wrench } from "lucide-react";
@@ -57,6 +57,7 @@ export default function Maintenance() {
   const [prompt, setPrompt] = useState<ChangePrompt | null>(null);
   const [exporting, setExporting] = useState(false);
   const [reportDialog, setReportDialog] = useState(false);
+  const [customTitle, setCustomTitle] = useState<string | null>(null);
   const [includeTimeline, setIncludeTimeline] = useState(false);
 
   const loadDevices = useCallback(async () => {
@@ -196,13 +197,14 @@ export default function Maintenance() {
   };
 
   const toggleSelected = (id: string) => setSelectedIds((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
-  const exportWarehouse = async (direction: WarehouseDirection) => {
+  const exportWarehouse = async (report: WarehouseReport) => {
     setExporting(true);
     try {
-      await exportWarehouseReport(selected, direction);
-      toast.success("تم إنشاء تقرير المخزن");
+      await exportWarehouseReport(selected, report);
+      setCustomTitle(null);
+      toast.success("تم إنشاء تقرير المواد");
     } catch (error) {
-      toast.error((error as Error).message || "تعذر إنشاء تقرير المخزن");
+      toast.error((error as Error).message || "تعذر إنشاء تقرير المواد");
     } finally { setExporting(false); }
   };
 
@@ -249,13 +251,22 @@ export default function Maintenance() {
     </div>
 
     <section className="surface-card space-y-4 p-4 sm:p-5" aria-label="بحث وتصفية الأجهزة">
-      {selected.length > 0 && <div className="flex flex-wrap items-center gap-2 border-b pb-4">
-        <span className="ml-auto text-sm font-semibold">المواد المحددة للتقرير ({selected.length})</span>
+      {selected.length > 0 && <div className="grid grid-cols-2 items-center gap-2 border-b pb-4 sm:flex sm:flex-wrap [&>button]:max-sm:px-2">
+        <span className="col-span-2 ml-auto w-full text-sm font-semibold xl:w-auto">المواد المحددة للتقرير ({selected.length})</span>
         <Button onClick={() => exportWarehouse("in")} disabled={exporting} className="gap-2">
           <PackagePlus className="h-4 w-4" />تقرير إدخال
         </Button>
         <Button variant="outline" onClick={() => exportWarehouse("out")} disabled={exporting} className="gap-2">
           <PackageMinus className="h-4 w-4" />تقرير إخراج
+        </Button>
+        <Button variant="outline" onClick={() => exportWarehouse("sent")} disabled={exporting} className="gap-2">
+          <Send className="h-4 w-4" />تقرير إرسال
+        </Button>
+        <Button variant="outline" onClick={() => exportWarehouse("received")} disabled={exporting} className="gap-2">
+          <Inbox className="h-4 w-4" />تقرير استلام
+        </Button>
+        <Button variant="outline" onClick={() => setCustomTitle("")} disabled={exporting} className="col-span-2 gap-2">
+          <FilePenLine className="h-4 w-4" />تقرير مخصص
         </Button>
       </div>}
       <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_180px_180px]">
@@ -277,6 +288,35 @@ export default function Maintenance() {
         </div></div>
       </article>)}
     </div>}
+
+    <Dialog open={customTitle !== null} onOpenChange={(open) => { if (!open && !exporting) setCustomTitle(null); }}>
+      <DialogContent dir="rtl" className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-xl sm:max-w-md">
+        <DialogHeader className="pr-6 text-right sm:text-right">
+          <DialogTitle>تقرير مخصص</DialogTitle>
+          <DialogDescription>سيظهر العنوان أعلى كل صفحة من تقرير المواد المحددة ({selected.length}).</DialogDescription>
+        </DialogHeader>
+        <form className="space-y-5" onSubmit={(event) => {
+          event.preventDefault();
+          if (customTitle?.trim() && selected.length && !exporting) void exportWarehouse({ customTitle });
+        }}>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label htmlFor="materials-title">عنوان التقرير</Label>
+              <span dir="ltr" className="text-xs tabular-nums text-muted-foreground">{customTitle?.length ?? 0} / {maxTitleLength}</span>
+            </div>
+            <Textarea id="materials-title" lang="ar" dir="auto" rows={4} className="resize-none text-base" required maxLength={maxTitleLength} disabled={exporting}
+              placeholder="مثلاً، مواد مرسلة إلى فرع بغداد" value={customTitle ?? ""}
+              onChange={(event) => setCustomTitle(event.target.value)} />
+          </div>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={() => setCustomTitle(null)} disabled={exporting}>إلغاء</Button>
+            <Button type="submit" disabled={exporting || !customTitle?.trim() || !selected.length} className="gap-2">
+              <FileDown className="h-4 w-4" />{exporting ? "جارٍ إعداد التقرير..." : "تنزيل التقرير PDF"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
 
     <Dialog open={reportDialog} onOpenChange={(open) => { if (!exporting) setReportDialog(open); }}><DialogContent dir="rtl" className="sm:max-w-md"><DialogHeader><DialogTitle>إعداد تقرير الصيانة</DialogTitle><DialogDescription>سيشمل التقرير {selected.length} جهاز من الأجهزة المحددة.</DialogDescription></DialogHeader>
       <div className="flex items-center justify-between gap-4 rounded-xl border bg-secondary/30 p-4"><div className="space-y-1"><Label htmlFor="report-timeline" className="cursor-pointer font-semibold">تضمين الخط الزمني</Label><p className="text-xs leading-relaxed text-muted-foreground">إضافة تواريخ الاستلام وحركات النقل والصيانة والتسليم لكل جهاز.</p></div><Switch id="report-timeline" checked={includeTimeline} onCheckedChange={setIncludeTimeline} disabled={exporting} aria-label="تضمين الخط الزمني في تقرير PDF" /></div>
