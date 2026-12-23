@@ -4,7 +4,7 @@
   "path": "/functions/v1/mcp",
   "auth": {
     "type": "oauth",
-    "issuer": "https://ecbbhathvpxrgvfztzeu.supabase.co/auth/v1",
+    "issuer": "https://hytdpmtahcmztezhbooc.supabase.co/auth/v1",
     "accepted_audiences": [
       "authenticated"
     ]
@@ -12,7 +12,7 @@
   "mcp": {
     "server": {
       "name": "ufuk-al-basra",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "title": "UFUK AL-Basra"
     },
     "tools": [
@@ -1829,6 +1829,438 @@
           },
           "required": [
             "id"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "list_maintenance_devices",
+        "title": "بحث أجهزة الصيانة",
+        "description": "Search by device, serial, owner, phone, custom location or notes. Optional location and status are exact filters. Returns total and a page of matching devices.",
+        "annotations": {
+          "readOnlyHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "location": {
+              "type": "string",
+              "enum": [
+                "office",
+                "warehouse",
+                "baghdad",
+                "custom",
+                "customer"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "faulty, in_repair, repaired, delivered, or the exact custom status."
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "maintenance_summary",
+        "title": "إحصائيات الصيانة",
+        "description": "Count devices by location and status without returning customer details. Optionally filter by location.",
+        "annotations": {
+          "readOnlyHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "location": {
+              "type": "string",
+              "enum": [
+                "office",
+                "warehouse",
+                "baghdad",
+                "custom",
+                "customer"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "get_maintenance_device",
+        "title": "الجهاز والخط الزمني",
+        "description": "Read one device and its event history, in chronological order. Use offset to read subsequent events.",
+        "annotations": {
+          "readOnlyHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "device_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "required": [
+            "device_id"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "create_maintenance_device",
+        "title": "استلام جهاز صيانة",
+        "description": "Register one new device. The site automatically records receipt. Do not use for report exports or retry blindly.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "device_name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "serial_number": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Keep leading zeros. Use غير معروف only for an explicitly unknown serial."
+            },
+            "owner_name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "owner_phone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50
+            },
+            "notes": {
+              "type": "string",
+              "maxLength": 10000
+            },
+            "location": {
+              "type": "string",
+              "enum": [
+                "office",
+                "warehouse",
+                "baghdad",
+                "custom",
+                "customer"
+              ]
+            },
+            "custom_location": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "status": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "faulty, in_repair, repaired, delivered, or the exact custom status."
+            }
+          },
+          "required": [
+            "device_name",
+            "serial_number",
+            "owner_name",
+            "owner_phone",
+            "location",
+            "status"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "record_maintenance_event",
+        "title": "تسجيل حركة جهاز",
+        "description": "Append a transfer, returned, repair, delivered, note or custom event. Include the resulting location and status, even for notes. Defaults to now. Never use for a PDF.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "device_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "event_type": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "location": {
+              "type": "string",
+              "enum": [
+                "office",
+                "warehouse",
+                "baghdad",
+                "custom",
+                "customer"
+              ]
+            },
+            "custom_location": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "status": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "faulty, in_repair, repaired, delivered, or the exact custom status."
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "occurred_at": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "required": [
+            "device_id",
+            "event_type",
+            "location",
+            "status"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "update_maintenance_device",
+        "title": "تعديل بيانات جهاز",
+        "description": "Edit only supplied fields through the site's reversible change log. Use record_maintenance_event for location or status.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "device_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "expected_updated_at": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Exact updated_at from the device you reviewed. Never round or substitute the current time."
+            },
+            "device_name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "serial_number": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Keep leading zeros. Use غير معروف only for an explicitly unknown serial."
+            },
+            "owner_name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "owner_phone": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50
+            },
+            "notes": {
+              "type": "string",
+              "maxLength": 10000
+            }
+          },
+          "required": [
+            "device_id",
+            "expected_updated_at"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "delete_maintenance_device",
+        "title": "حذف جهاز وحركاته",
+        "description": "Delete one device and its timeline only after explicit user confirmation. Restorable only while in the last 10 changes.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "device_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "expected_updated_at": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Exact updated_at from the device you reviewed. Never round or substitute the current time."
+            },
+            "confirm_delete": {
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "required": [
+            "device_id",
+            "expected_updated_at",
+            "confirm_delete"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "list_maintenance_changes",
+        "title": "سجل تغييرات الصيانة",
+        "description": "Show the last 10 changes and current device versions for restoration.",
+        "annotations": {
+          "readOnlyHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "restore_maintenance_change",
+        "title": "استعادة نسخة من سجل الصيانة",
+        "description": "Restore an edited device or a deleted device with its timeline from the last 10 changes. Use current_data.updated_at or null if deleted.",
+        "annotations": {
+          "readOnlyHint": false,
+          "destructiveHint": true,
+          "idempotentHint": false,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "device_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "change_id": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "expected_updated_at": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "Exact updated_at from the device you reviewed. Never round or substitute the current time."
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Exact updated_at from the device you reviewed. Never round or substitute the current time."
+            }
+          },
+          "required": [
+            "device_id",
+            "change_id",
+            "expected_updated_at"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "get_maintenance_report_data",
+        "title": "بيانات تقرير الصيانة",
+        "description": "Read the selected devices in order, optionally with their timelines. No movement is recorded.",
+        "annotations": {
+          "readOnlyHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "device_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "minItems": 1,
+              "maxItems": 100
+            },
+            "include_timeline": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "device_ids"
           ],
           "additionalProperties": false,
           "$schema": "http://json-schema.org/draft-07/schema#"

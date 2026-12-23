@@ -1,0 +1,24 @@
+{
+  "name": "ufuk-codex",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node dist/server.mjs",
+    "login": "node dist/login.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@inquirer/prompts": "^10.0.2",
+    "@modelcontextprotocol/sdk": "^1.28.0",
+    "@napi-rs/keyring": "^2.1.3",
+    "@supabase/supabase-js": "^2.104.1",
+    "esbuild": "^0.27.7",
+    "playwright-core": "^1.66.1",
+    "proper-lockfile": "^4.1.2",
+    "zod": "^3.25.76"
+  }
+}
