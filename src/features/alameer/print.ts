@@ -15,7 +15,6 @@ export async function output(sheet: Sheet, win: Window | null) {
     document.fonts.ready,
   ]);
   const limit = sheet.form ? 552 : 655;
-  const reserved = sheet.form ? 155 : sheet.summary.length * 30 + 10;
   const pdf = win
     ? null
     : new (await import("jspdf")).jsPDF({ unit: "mm", format: "a4" });
@@ -46,6 +45,12 @@ export async function output(sheet: Sheet, win: Window | null) {
     }
     return [...lines, line];
   }
+  // Use the space to the right of the numeric total, without squeezing Arabic glyphs.
+  const writtenLines = sheet.form?.written ? wrap(sheet.form.written, 476) : [];
+  const extraHeight = Math.max(0, writtenLines.length - 1) * 20;
+  const reserved = sheet.form
+    ? 155 + extraHeight
+    : sheet.summary.length * 30 + 10;
   const pages: { cells: string[][]; height: number }[][] = [[]];
   let used = 0;
   sheet.rows.forEach((row, i) => {
@@ -175,12 +180,14 @@ export async function output(sheet: Sheet, win: Window | null) {
       if (f) {
         f.boxes.forEach(([label, value], i) => {
           const x = i === 0 ? 42 : [542, 292, 42][(i - 1) % 3],
-            top = i === 0 ? y : y + 30 * Math.ceil(i / 3);
+            top = i === 0 ? y : y + extraHeight + 30 * Math.ceil(i / 3);
           box(x, top, 98, 26, value);
           box(x + 98, top, 112, 26, label, true);
         });
-        write(f.written, 445, y + 13, 188, 13, ink, true);
-        y += 120;
+        writtenLines.forEach((line, i) =>
+          write(line, 744, y + 13 + i * 20, 476, 14, ink, true),
+        );
+        y += 120 + extraHeight;
         box(680, y, 72, 26, "الملاحظة");
         box(42, y, 638, 26, f.note);
         center("المجهز", 663, 925, 180);
