@@ -25,6 +25,7 @@ const doc = {
   menu_no: "A-123",
   menu_date: "2026-12-20",
   custom_no: 1,
+  pay_type: 2,
   coin: 2,
 };
 const line = { seq: 7, auto_seq: 1, item_no: 4, qty: 2, price_id: "13000" };
@@ -46,11 +47,11 @@ function tab(name: RegExp) {
   fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0 });
 }
 describe("Accounts", () => {
-  it("shows five tabs with an empty archive", async () => {
+  it("shows six tabs with an empty archive", async () => {
     vi.mocked(listArchives).mockResolvedValue([]);
     render(<Accounts />);
     await screen.findByText(/لا توجد نسخة/);
-    expect(screen.getAllByRole("tab")).toHaveLength(5);
+    expect(screen.getAllByRole("tab")).toHaveLength(6);
     expect(loadArchive).not.toHaveBeenCalled();
   });
   it("separates invoices sharing an ID, cash and history", async () => {
@@ -82,6 +83,13 @@ describe("Accounts", () => {
       within(screen.getByRole("dialog")).getByText("حفظ PDF"),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByText("Close"));
+    tab(/كشف حساب زبون/);
+    fireEvent.change(screen.getByLabelText(/اسم الزبون/), {
+      target: { value: "exam" },
+    });
+    fireEvent.click(screen.getByText("Example"));
+    expect(screen.getAllByText("13,000 له").length).toBeGreaterThan(0);
+    expect(screen.getByText("حفظ PDF")).toBeInTheDocument();
     tab(/الصندوق/);
     expect(screen.getByText("M-1")).toBeInTheDocument();
     expect(screen.getByText("17 IQD")).toBeInTheDocument();

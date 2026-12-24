@@ -1,8 +1,25 @@
+import { words } from "./words";
 import type { Row, Snapshot, inspect } from "./model";
 type View = ReturnType<typeof inspect>;
 type Kind = "sale" | "shop";
 export type Sheet = {
   title: string;
+  form?: {
+    number: string;
+    date: string;
+    day: string;
+    time: string;
+    payment: string;
+    unit: string;
+    user: string;
+    phone: string;
+    address: string;
+    note: string;
+    driver: string;
+    car: string;
+    written: string;
+    boxes: string[][];
+  };
   subtitle: string;
   meta: string;
   filename: string;
@@ -33,33 +50,85 @@ export function invoice(kind: Kind, r: Row, v: View): Sheet {
   const sum = lines.every((l) => value(l) != null)
     ? lines.reduce((s, l) => s + value(l), 0)
     : null;
-  const discount = dl ? r.ksm_dl : r.ksm_id,
-    received = dl ? r.wasl_dl : r.wasl_id;
-  const summary: [string, string][] = [
-    ["مجموع المواد", amount(sum)],
-    ["الخصم", amount(discount)],
-  ];
-  if (sum != null && amount(discount) !== "—")
-    summary.push(["بعد الخصم وقبل الرسوم", amount(sum - Number(discount))]);
-  if (received != null)
-    summary.push([kind === "sale" ? "الواصل" : "المدفوع", amount(received)]);
+  const discount = Number((dl ? r.ksm_dl : r.ksm_id) ?? 0),
+    fee = Number(r.ojra ?? 0);
+  const net = sum == null ? null : sum - discount + fee;
+  const unit = dl ? "دولار" : r.coin === 2 ? "دينار" : "—";
+  const prev = dl ? r.old_bal_dl : r.old_bal_id;
+  const total = prev == null || net == null ? null : Number(prev) + net;
+  const paid = (usd: boolean) => {
+    if (kind === "shop") return r.pay_type === 1 && usd === dl ? net : null;
+    if (r.pay_type === 2 && usd === dl)
+      return (usd ? r.wasl_dl1 : r.wasl_id1) ?? 0;
+    return usd ? r.wasl_dl : r.wasl_id;
+  };
+  const balance = (usd: boolean) => {
+    const old = usd ? r.old_bal_dl : r.old_bal_id;
+    if (old == null || net == null) return "—";
+    if (usd !== dl) return amount(old);
+    if (r.pay_type === 1) return amount(old);
+    if (kind === "shop") return amount(Number(old) - net);
+    const settled = usd ? r.wasl_dl1 : r.wasl_id1;
+    return amount(Number(old) + net - Number(settled ?? 0));
+  };
+  const person = v.people.get(Number(r.custom_no));
+  const time = String(r.tt ?? "").match(/(\d{2}):(\d{2})/);
+  const title = kind === "sale" ? "فاتورة بيع" : "فاتورة شراء";
   return {
-    title:
-      (kind === "sale" ? "فاتورة بيع" : "فاتورة شراء") + "  •  " + r.menu_no,
-    subtitle: (kind === "sale" ? "الزبون" : "المجهّز") + "  " + contact(r, v),
-    meta: String(r.menu_date).slice(0, 10) + "   |   " + code,
+    title,
+    subtitle: contact(r, v),
+    meta: code,
+    form: {
+      number: String(r.menu_no),
+      date: String(r.menu_date).slice(0, 10).replace(/-/g, "/"),
+      day: String(r.dd ?? ""),
+      time: time
+        ? (Number(time[1]) % 12 || 12) +
+          ":" +
+          time[2] +
+          (Number(time[1]) >= 12 ? " PM" : " AM")
+        : "",
+      payment: r.pay_type === 1 ? "نقدي" : r.pay_type === 2 ? "آجل" : "—",
+      unit,
+      user: String(r.uu ?? ""),
+      phone: String(person?.p_tel ?? ""),
+      address: String(person?.p_addrs ?? ""),
+      note: String(r.note ?? ""),
+      driver: String(r.driver ?? ""),
+      car: String(r.car_no ?? ""),
+      written: sum == null ? "" : words(sum, unit),
+      boxes: [
+        ["مجموع القائمة", amount(sum)],
+        ["الخصم", amount(discount)],
+        ["أجور تحميل", amount(fee)],
+        ["الحساب السابق", amount(prev)],
+        [
+          kind === "sale" ? "الواصل دولار" : "المدفوع دولار",
+          amount(paid(true)),
+        ],
+        [
+          kind === "sale" ? "الواصل دينار" : "المدفوع دينار",
+          amount(paid(false)),
+        ],
+        ["المجموع الكلي", amount(total)],
+        ["عدد المواد", amount(lines.reduce((a, l) => a + Number(l.qty), 0))],
+        ["الحساب المتبقي $", balance(true)],
+        ["الحساب المتبقي دينار", balance(false)],
+      ],
+    },
     filename:
       "UFUK-" + kind + "-" + String(r.menu_no).replace(/[^a-zA-Z0-9_-]/g, "_"),
-    headers: ["ت", "المادة", "الكمية", "سعر الوحدة", "قيمة السطر"],
-    widths: [40, 293, 87, 138, 152],
+    headers: ["ت", "التفاصيل", "الكمية", "السعر", "المبلغ", "ملاحظة"],
+    widths: [34, 305, 62, 83, 103, 123],
     rows: lines.map((l, i) => [
       String(i + 1),
       String(v.items.get(Number(l.item_no))?.item_name ?? l.item_no),
       amount(l.qty),
       amount(unitPrice(r, l)),
       amount(value(l)),
+      String(l.note1 ?? ""),
     ]),
-    summary: summary.map(([k, x]) => [k, x === "—" ? x : x + " " + code]),
+    summary: [],
   };
 }
 export function movements(data: Snapshot, v: View, id: number, kind: Kind) {

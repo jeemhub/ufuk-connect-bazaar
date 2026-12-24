@@ -39,12 +39,14 @@ import {
   movementSheet,
   type Sheet,
 } from "@/features/alameer/documents";
+import { statement, balanceText } from "@/features/alameer/statement";
 const tabs = [
   ["sale", "فواتير البيع", Receipt],
   ["shop", "فواتير المشتريات", ShoppingBag],
   ["mony", "الصندوق", Wallet],
   ["history", "السجلات السابقة", Archive],
   ["movement", "حركة مادة", ArrowLeftRight],
+  ["statement", "كشف حساب زبون", BookOpen],
 ] as const;
 type Tab = (typeof tabs)[number][0];
 const historyKeys: Key[] = [
@@ -149,6 +151,201 @@ function PrintActions({ make }: { make: () => Sheet }) {
     </div>
   );
 }
+function CustomerStatement({ data, v }: { data: Snapshot; v: View }) {
+  const [q, setQ] = useState(""),
+    [id, setId] = useState<number>(),
+    [from, setFrom] = useState(""),
+    [to, setTo] = useState(""),
+    [detail, setDetail] = useState<{ kind: Key; r: Row }>();
+  const matches = useMemo(
+    () =>
+      [...v.people].filter(([no, p]) =>
+        q
+          .trim()
+          .toLowerCase()
+          .split(/\s+/)
+          .every((t) =>
+            [p.p_name, p.p_tel, no].join(" ").toLowerCase().includes(t),
+          ),
+      ),
+    [v, q],
+  );
+  const result = useMemo(
+    () =>
+      id == null || !!(from && to && from > to)
+        ? null
+        : statement(data, v, id, from, to),
+    [data, v, id, from, to],
+  );
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 md:grid-cols-[1fr_auto_auto]">
+        <label className="text-sm">
+          اسم الزبون
+          <Input
+            autoComplete="off"
+            value={q}
+            placeholder="اكتب الاسم أو الهاتف أو رقم الحساب"
+            onChange={(e) => {
+              setQ(e.target.value);
+              setId(undefined);
+            }}
+          />
+        </label>
+        <label className="text-sm">
+          من تاريخ
+          <Input
+            type="date"
+            value={from}
+            onChange={(e) => setFrom(e.target.value)}
+          />
+        </label>
+        <label className="text-sm">
+          إلى تاريخ
+          <Input
+            type="date"
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+          />
+        </label>
+      </div>
+      {id == null && q.trim() && (
+        <div className="max-h-60 divide-y overflow-auto rounded-lg border">
+          {matches.map(([no, p]) => (
+            <button
+              key={no}
+              className="flex w-full flex-wrap justify-between gap-2 p-3 text-start hover:bg-muted"
+              onClick={() => {
+                setQ(String(p.p_name));
+                setId(no);
+              }}
+            >
+              <bdi>{fmt(p.p_name)}</bdi>
+              <small>
+                رقم {no} · <bdi>{fmt(p.p_tel)}</bdi>
+              </small>
+            </button>
+          ))}
+          {!matches.length && <p className="p-3">لا يوجد حساب مطابق</p>}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {id != null && (
+          <Button
+            variant="outline"
+            onClick={() => {
+              setId(undefined);
+              setQ("");
+            }}
+          >
+            تغيير الزبون
+          </Button>
+        )}
+        {(from || to) && (
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setFrom("");
+              setTo("");
+            }}
+          >
+            كل التواريخ
+          </Button>
+        )}
+        {result && !result.invalid && (
+          <PrintActions make={() => result.sheet} />
+        )}
+      </div>
+      {from && to && from > to && (
+        <p role="alert">تاريخ البداية بعد تاريخ النهاية</p>
+      )}
+      {result?.invalid ? (
+        <p role="alert">
+          بعض الحركات ناقصة أو غير مدعومة. تعذّر اعتماد الرصيد. راجع النسخة في
+          الأمير.
+        </p>
+      ) : (
+        result && (
+          <>
+            <h2 className="font-bold">{result.sheet.subtitle}</h2>
+            {result.coins.map((c) => (
+              <div
+                key={c}
+                className="grid gap-3 rounded-lg bg-primary/5 p-4 sm:grid-cols-2"
+              >
+                <div>
+                  رصيد بداية الفترة · {c}
+                  <strong className="block text-lg">
+                    {balanceText(result.opening[c])}
+                  </strong>
+                </div>
+                <div>
+                  رصيد نهاية الفترة · {c}
+                  <strong className="block text-lg text-primary">
+                    {balanceText(result.closing[c])}
+                  </strong>
+                </div>
+              </div>
+            ))}
+            <p className="text-xs text-muted-foreground">
+              الفاتورة النقدية مسدّدة في السطر نفسه. الدفعات تظهر في عمود «له»
+              والمبالغ المستحقة في «عليه». كل عملة لها رصيد مستقل.
+            </p>
+            <div className="max-h-[56vh] overflow-auto rounded-lg border">
+              <table className="w-full whitespace-nowrap text-sm">
+                <thead className="sticky top-0 bg-secondary">
+                  <tr>
+                    {[...result.sheet.headers, ""].map((h) => (
+                      <th key={h} className="p-3 text-start">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {result.all.map((e, i) => (
+                    <tr key={i} className="border-t hover:bg-muted/40">
+                      {result.sheet.rows[i + result.coins.length].map(
+                        (cell, j) => (
+                          <td key={j} className="p-3">
+                            <bdi>{cell}</bdi>
+                          </td>
+                        ),
+                      )}
+                      <td>
+                        <Button
+                          variant="link"
+                          size="sm"
+                          onClick={() => setDetail(e)}
+                        >
+                          {e.kind === "mony" ? "السند" : "الفاتورة"}
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!result.all.length && (
+                <p className="p-4 text-center">
+                  لا توجد حركات في الفترة المحددة
+                </p>
+              )}
+            </div>
+          </>
+        )
+      )}
+      {detail && (
+        <Details
+          kind={detail.kind}
+          r={detail.r}
+          v={v}
+          close={() => setDetail(undefined)}
+        />
+      )}
+    </div>
+  );
+}
+
 function Movement({ data, v }: { data: Snapshot; v: View }) {
   const [q, setQ] = useState(""),
     [id, setId] = useState<number>(),
@@ -496,9 +693,6 @@ function Details({
         </details>
         {lines && (kind === "sale" || kind === "shop") && (
           <footer className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t bg-background py-3">
-            <span className="text-sm font-semibold">
-              فاتورة أفق البصرة · A4
-            </span>
             <PrintActions make={() => invoice(kind, r, v)} />
           </footer>
         )}
@@ -810,7 +1004,7 @@ export default function Accounts() {
         </label>
       )}
       <Tabs dir="rtl" value={tab} onValueChange={(x) => setTab(x as Tab)}>
-        <TabsList className="grid h-auto grid-cols-2 gap-1 p-1.5 lg:grid-cols-5">
+        <TabsList className="grid h-auto grid-cols-2 gap-1 p-1.5 lg:grid-cols-3 xl:grid-cols-6">
           {tabs.map(([key, title, Icon]) => (
             <TabsTrigger
               className="gap-1 whitespace-normal px-1 py-3 text-xs sm:gap-2 sm:text-sm"
@@ -819,7 +1013,7 @@ export default function Accounts() {
             >
               <Icon className="hidden h-4 w-4 sm:block" />
               {title}
-              {data && key !== "movement" && (
+              {data && key !== "statement" && key !== "movement" && (
                 <span className="rounded-md bg-primary/10 px-1.5 text-primary">
                   {key === "history"
                     ? historyKeys.reduce(
@@ -864,7 +1058,9 @@ export default function Accounts() {
                   ))}
                 </div>
               )}
-              {kind === "movement" ? (
+              {kind === "statement" ? (
+                <CustomerStatement key={selected} data={data} v={v} />
+              ) : kind === "movement" ? (
                 <Movement key={selected} data={data} v={v} />
               ) : (
                 <Records key={selected + kind} data={data} kind={kind} v={v} />

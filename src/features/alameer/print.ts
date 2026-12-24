@@ -1,9 +1,21 @@
-import logo from "@/assets/logo.png";
+import header from "@/assets/ufuk-head.jpg";
+import footer from "@/assets/ufuk-foot.jpg";
+import watermark from "@/assets/ufuk-watermark.jpg";
 import type { Sheet } from "./documents";
 export async function output(sheet: Sheet, win: Window | null) {
-  const img = new Image();
-  img.src = logo;
-  await Promise.all([img.decode(), document.fonts.ready]);
+  const [head, foot, mark] = [header, footer, watermark].map((src) => {
+    const img = new Image();
+    img.src = src;
+    return img;
+  });
+  await Promise.all([
+    head.decode(),
+    foot.decode(),
+    mark.decode(),
+    document.fonts.ready,
+  ]);
+  const limit = sheet.form ? 552 : 655;
+  const reserved = sheet.form ? 155 : sheet.summary.length * 30 + 10;
   const pdf = win
     ? null
     : new (await import("jspdf")).jsPDF({ unit: "mm", format: "a4" });
@@ -14,7 +26,7 @@ export async function output(sheet: Sheet, win: Window | null) {
   if (!ctx) throw Error("canvas");
   ctx.scale(2, 2);
   ctx.textBaseline = "middle";
-  ctx.font = "14px Arial";
+  ctx.font = "bold 14px Arial";
   function wrap(s: string, width: number) {
     const lines: string[] = [];
     let line = "";
@@ -37,14 +49,11 @@ export async function output(sheet: Sheet, win: Window | null) {
   const pages: { cells: string[][]; height: number }[][] = [[]];
   let used = 0;
   sheet.rows.forEach((row, i) => {
-    const cells = row.map((value, j) => wrap(value, sheet.widths[j] - 18));
-    const height = Math.max(...cells.map((a) => a.length)) * 20 + 16;
-    if (height > 780) throw Error("row too tall");
+    const cells = row.map((value, j) => wrap(value, sheet.widths[j] - 8));
+    const height = Math.max(...cells.map((a) => a.length)) * 20 + 6;
+    if (height > limit) throw Error("row too tall");
     if (
-      used +
-        height +
-        (i === sheet.rows.length - 1 ? sheet.summary.length * 30 + 48 : 0) >
-        780 &&
+      used + height + (i === sheet.rows.length - 1 ? reserved : 0) > limit &&
       used
     ) {
       pages.push([]);
@@ -53,9 +62,9 @@ export async function output(sheet: Sheet, win: Window | null) {
     pages.at(-1).push({ cells, height });
     used += height;
   });
-  if (used + sheet.summary.length * 30 + 48 > 780) pages.push([]);
-  const ink = "#182845",
-    brand = "#292969";
+  if (used + reserved > limit) pages.push([]);
+  const ink = "#090909",
+    brand = "#99ccff";
   const write = (
     s: string,
     x: number,
@@ -87,73 +96,105 @@ export async function output(sheet: Sheet, win: Window | null) {
   }
   for (const [index, page] of pages.entries()) {
     rect(0, 0, 794, 1123, "white");
-    ctx.drawImage(img, 657, 30, 95, 81);
-    write("شركة أفق البصرة", 639, 57, 320, 24, brand, true);
-    write("UFUK AL-BASRA", 639, 87, 320, 14, brand, true);
-    write(sheet.title, 42, 58, 340, 23, brand, true, "left");
-    write(sheet.meta, 42, 89, 320, 15, ink, false, "left");
-    rect(42, 124, 710, 3, brand);
-    rect(42, 124, 102, 3, "#c52937");
-    write(sheet.subtitle, 752, 155, 708, 17, ink, true);
-    let y = 182;
-    const row = (
-      cells: string[][],
-      height: number,
-      header: boolean,
-      odd = false,
+    ctx.drawImage(mark, 24, 26, 745, 1070);
+    ctx.drawImage(head, 26, 33, 742, 148);
+    ctx.drawImage(foot, 27, 970, 740, 123);
+    const f = sheet.form;
+    const center = (s: string, x: number, y: number, w: number, size = 14) =>
+      write(s, x, y, w, size, ink, true, "center");
+    const box = (
+      x: number,
+      y: number,
+      w: number,
+      h: number,
+      s: string,
+      blue = false,
     ) => {
-      rect(42, y, 710, height, header ? brand : odd ? "#f1f4fa" : "#fff");
+      if (blue) rect(x, y, w, h, brand);
+      ctx.strokeRect(x, y, w, h);
+      center(s, x + w / 2, y + h / 2, w - 7);
+    };
+    let y = 252;
+    if (f) {
+      const pair = (
+        x: number,
+        y: number,
+        label: string,
+        value: string,
+        w = 130,
+      ) => {
+        write(label, x, y, 78, 15, ink, true);
+        center(value, x - 82 - w / 2, y, w, 15);
+      };
+      pair(746, 202, "التاريخ", f.date + "  " + f.day, 150);
+      pair(746, 230, "الوقت", f.time);
+      pair(438, 202, "نوع الدفع", f.payment, 78);
+      pair(438, 230, "العملة", f.unit, 78);
+      pair(207, 202, "الرقم", f.number, 80);
+      pair(207, 230, "اسم المنظم", f.user, 80);
+      center("حضرة السيد", 590, 261, 105, 17);
+      center(sheet.subtitle, 390, 261, 282, 17);
+      center("المحترم", 205, 261, 75, 17);
+      rect(245, 273, 290, 1, ink);
+      pair(748, 294, "هاتف الزبون", f.phone, 234);
+      pair(397, 294, "العنوان", f.address, 263);
+      rect(422, 306, 233, 1, ink);
+      rect(53, 306, 292, 1, ink);
+      y = 314;
+    } else {
+      center(sheet.title, 397, 200, 680, 21);
+      write(sheet.subtitle, 749, 231, 410, 16, ink, true);
+      write(sheet.meta, 45, 231, 287, 15, ink, true, "left");
+    }
+    const row = (cells: string[][], height: number, header: boolean) => {
+      if (header) rect(42, y, 710, height, brand);
       let x = 752;
       cells.forEach((cell, j) => {
-        const width = sheet.widths[j];
+        const w = sheet.widths[j];
+        x -= w;
+        ctx.strokeRect(x, y, w, height);
         cell.forEach((line, k) =>
-          write(
+          center(
             line,
-            x - 9,
+            x + w / 2,
             y + height / 2 + (k - (cell.length - 1) / 2) * 20,
-            width - 18,
-            14,
-            header ? "white" : ink,
-            header,
+            w - 7,
           ),
         );
-        x -= width;
       });
       y += height;
-      rect(42, y, 710, 1, "#dce3ee");
     };
     row(
       sheet.headers.map((s) => [s]),
-      38,
+      28,
       true,
     );
-    page.forEach((r, j) => row(r.cells, r.height, false, !!(j % 2)));
+    page.forEach((r) => row(r.cells, r.height, false));
     if (index === pages.length - 1) {
-      y += 14;
-      for (const [label, value] of sheet.summary) {
-        rect(42, y, 374, 29, "#eef2fa");
-        write(label, 404, y + 15, 180, 14, brand, true);
-        write(value, 54, y + 15, 160, 14, ink, true, "left");
-        y += 30;
-      }
-      if (sheet.summary.length > 1) {
-        write("التوقيع", 747, 955, 120, 14, brand);
-        rect(540, 986, 210, 1, "#8290aa");
-      }
+      y += 6;
+      if (f) {
+        f.boxes.forEach(([label, value], i) => {
+          const x = i === 0 ? 42 : [542, 292, 42][(i - 1) % 3],
+            top = i === 0 ? y : y + 30 * Math.ceil(i / 3);
+          box(x, top, 98, 26, value);
+          box(x + 98, top, 112, 26, label, true);
+        });
+        write(f.written, 445, y + 13, 188, 13, ink, true);
+        y += 120;
+        box(680, y, 72, 26, "الملاحظة");
+        box(42, y, 638, 26, f.note);
+        center("المجهز", 663, 925, 180);
+        center("اسم السائق  " + f.driver, 397, 925, 245);
+        center("رقم السيارة  " + f.car, 145, 925, 190);
+      } else
+        for (const [label, value] of sheet.summary) {
+          box(42, y, 187, 29, value);
+          box(229, y, 187, 29, label, true);
+          y += 30;
+        }
     }
-    rect(42, 1034, 710, 2, brand);
-    write("أفق البصرة   •   العراق، البصرة", 752, 1063, 280, 14, brand, true);
-    write("ufukalbasra.com", 42, 1063, 200, 14, brand, true, "left");
-    write(
-      "صفحة " + (index + 1) + " من " + pages.length,
-      397,
-      1063,
-      160,
-      13,
-      ink,
-      false,
-      "center",
-    );
+    if (pages.length > 1)
+      center("صفحة " + (index + 1) + " من " + pages.length, 397, 954, 170, 12);
     const url = canvas.toDataURL("image/jpeg", 0.93);
     if (win) {
       const image = win.document.createElement("img");
