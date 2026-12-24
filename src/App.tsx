@@ -62,6 +62,7 @@ const AdminBlog = lazy(() => import("./pages/admin/Blog"));
 const AdminBrands = lazy(() => import("./pages/admin/Brands"));
 const AdminAbout = lazy(() => import("./pages/admin/About"));
 const AdminProjects = lazy(() => import("./pages/admin/Projects"));
+const Accounts = lazy(() => import("./pages/admin/Accounts"));
 const AdminBackup = lazy(() => import("./pages/admin/Backup"));
 const CustomerBalances = lazy(() => import("./pages/admin/CustomerBalances"));
 const Maintenance = lazy(() => import("./pages/admin/Maintenance"));
@@ -165,6 +166,7 @@ const App = () => {
                         <Route path="maintenance" element={<ProtectedRoute requirePerm="can_manage_maintenance"><Maintenance /></ProtectedRoute>} />
                         <Route path="maintenance/changes" element={<ProtectedRoute requirePerm="can_manage_maintenance"><MaintenanceChanges /></ProtectedRoute>} />
                         <Route path="security" element={<ProtectedRoute requireAdmin><Security /></ProtectedRoute>} />
+                        <Route path="accounts" element={<ProtectedRoute requireAdmin><Accounts /></ProtectedRoute>} />
                         <Route path="backup" element={<ProtectedRoute requireAdmin><AdminBackup /></ProtectedRoute>} />
                         <Route path="sales-tools" element={<ProtectedRoute requireStaff><SalesTools /></ProtectedRoute>} />
                         <Route path="settings" element={<ProtectedRoute requireStaff><Settings /></ProtectedRoute>} />
