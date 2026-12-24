@@ -1188,6 +1188,10 @@ export type Database = {
       }
     }
     Functions: {
+      alameer_archive: {
+        Args: { op: string; arg?: Json }
+        Returns: Json
+      }
       place_order: {
         Args: { p_name: string; p_phone: string; p_city: string; p_address: string; p_notes: string; p_items: Json }
         Returns: Json

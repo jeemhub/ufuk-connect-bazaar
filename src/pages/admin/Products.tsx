@@ -7,7 +7,7 @@ import { ProductsPdfButton } from "@/components/admin/ProductsPdfButton";
 import { PricingModeSettings } from "@/components/admin/PricingModeSettings";
 import { ParallelPrice } from "@/components/admin/ParallelPrice";
 import { useExchangeRate } from "@/features/sales-tools/useExchangeRate";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Plus, Pencil, Trash2, FileText, Upload, Download, X, ImagePlus, Crop as CropIcon, Loader2, FileSpreadsheet, Eye, EyeOff, ImageOff, FileQuestion, Type, ChevronDown, Check, Sparkles, DollarSign, Copy, MoreHorizontal } from "lucide-react";
 import { ImportProductsDialog } from "@/components/admin/ImportProductsDialog";
@@ -49,7 +49,10 @@ type EditState = (Product & {
 }) | null;
 
 
+const AlameerDialog = lazy(() => import("@/components/admin/AlameerDialog"));
+
 export default function Products() {
+  const [alameerOpen, setAlameerOpen] = useState(false);
   const { t, lang } = useLanguage();
   const { isAdmin, isSales } = useAuth();
   const { query: exchangeRate } = useExchangeRate();
@@ -357,6 +360,7 @@ export default function Products() {
             <DropdownMenuTrigger asChild><Button variant="outline" className="gap-2" disabled={exporting}><FileSpreadsheet className="h-4 w-4" />{lang === "ar" ? "استيراد وتصدير" : "Import and export"}<ChevronDown className="h-4 w-4" /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {(isAdmin || isSales) && <DropdownMenuItem onSelect={handleExport}><Download className="me-2 h-4 w-4" />{lang === "ar" ? "تصدير Excel" : "Export to Excel"}</DropdownMenuItem>}
+              {isAdmin && <DropdownMenuItem onSelect={() => setAlameerOpen(true)}><Upload className="me-2 h-4 w-4" />{lang === "ar" ? "استيراد وأرشيف الأمير" : "Alameer import & archive"}</DropdownMenuItem>}
               {isAdmin && <DropdownMenuItem onSelect={()=>setImportFullOpen(true)}><FileSpreadsheet className="me-2 h-4 w-4" />{lang === "ar" ? "استيراد تحديث كامل" : "Import full update"}</DropdownMenuItem>}
               <DropdownMenuItem onSelect={()=>setImportOpen(true)}><Upload className="me-2 h-4 w-4" />{lang === "ar" ? "استيراد الرصيد فقط" : "Import stock only"}</DropdownMenuItem>
             </DropdownMenuContent>
@@ -367,6 +371,7 @@ export default function Products() {
         </div>
       </div>
 
+      {isAdmin && alameerOpen && <Suspense fallback={<Loader2 className="animate-spin" />}><AlameerDialog close={() => setAlameerOpen(false)} onStock={refetch} /></Suspense>}
       <ImportProductsDialog open={importOpen} onOpenChange={setImportOpen} onDone={refetch} />
       {isAdmin && <ImportProductsFullDialog open={importFullOpen} onOpenChange={setImportFullOpen} onDone={refetch} />}
 

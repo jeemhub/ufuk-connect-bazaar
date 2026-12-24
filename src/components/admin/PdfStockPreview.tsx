@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { DialogFooter } from "@/components/ui/dialog";
-import { compare, type ProductStock } from "@/features/stock/compare";
+import { compare, type Match, type ProductStock } from "@/features/stock/compare";
 import type { Report } from "@/features/stock/report";
 import { saveStock } from "@/features/stock/save";
 
@@ -16,9 +16,10 @@ type Props = {
   setBusy: (busy: boolean) => void;
   cancel: () => void;
   finish: () => void;
+  saveAmr?: (changes: Match[]) => Promise<number>;
 };
 
-export function PdfStockPreview({ report, products, ar, busy, setBusy, cancel, finish }: Props) {
+export function PdfStockPreview({ report, products, ar, busy, setBusy, cancel, finish, saveAmr }: Props) {
   const { matched, changed, review, available } = useMemo(
     () => compare(report.lines, products),
     [report, products],
@@ -36,7 +37,7 @@ export function PdfStockPreview({ report, products, ar, busy, setBusy, cancel, f
     ...changed.filter((m) => !skip.includes(m.product.id)),
     ...review.flatMap(({ line }) => (links[line.no] ? [{ line, product: links[line.no] }] : [])),
   ];
-  const missing = available.filter((p) => p.stock > 0 && !selected.has(p.id));
+  const missing = saveAmr ? [] : available.filter((p) => p.stock > 0 && !selected.has(p.id));
   const zeros = missing.filter((p) => zero.includes(p.id));
   const count = changes.length + zeros.length;
   const fractions = report.lines.filter((l) => !Number.isInteger(l.quantity));
@@ -54,13 +55,17 @@ export function PdfStockPreview({ report, products, ar, busy, setBusy, cancel, f
   const save = async () => {
     setBusy(true);
     try {
-      const done = await saveStock(changes, zeros, setProgress);
+      const done = saveAmr ? await saveAmr(changes) : await saveStock(changes, zeros, setProgress);
       toast.success(
         ar
           ? `تم حفظ ${done} سجل، منها ${zeros.length} غائب مؤكد`
           : `Saved ${done}, including ${zeros.length} confirmed missing`,
       );
     } catch {
+      if (saveAmr) {
+        toast.error("تعذّر تأكيد الحفظ. راجع الاتصال والأرصدة ثم أعد المقارنة.");
+        return;
+      }
       toast.error(
         ar
           ? "توقف التحديث. قد يكون جزء منه محفوظاً. أعد اختيار التقرير لمراجعة المتبقي."
@@ -82,14 +87,14 @@ export function PdfStockPreview({ report, products, ar, busy, setBusy, cancel, f
           {ar ? "جرد" : "Inventory"} <bdi>{report.date}</bdi> · {report.lines.length} {ar ? "سطر" : "rows"}
         </strong>
         <p className="mt-1 text-muted-foreground">
-          {ar
+          {saveAmr ? "المطابقة باسم Data الفريد. تُحفظ الوحدات الكاملة فقط، ولا يتغيّر سعر أو رصيد مادة غائبة. راجع الكميات الكسرية قبل التأكيد." : ar
             ? "المطابقة باسم Data. تُحفظ الأمتار الكاملة فقط. لا تتغير الأسعار أو الكلفة، ولا يُصفّر الغائب إلا بتحديده."
             : "Matched by Data name. Quantities round down. Prices and costs stay unchanged. Select missing items individually to zero."}
         </p>
       </div>
       <fieldset disabled={busy} className="min-w-0 space-y-2">
         <div className="flex flex-wrap gap-1">
-          {tabs.map(([id, title, n]) => (
+          {tabs.filter(([id]) => !saveAmr || id !== "missing").map(([id, title, n]) => (
             <Button
               type="button"
               key={id}
@@ -258,7 +263,7 @@ export function PdfStockPreview({ report, products, ar, busy, setBusy, cancel, f
           ? `تحديث ${changes.length} · ربط يدوي ${selected.size} · تصفير ${zeros.length} · للمراجعة ${review.length - selected.size}`
           : `Update ${changes.length} · Manual links ${selected.size} · Zero ${zeros.length} · Unresolved ${review.length - selected.size}`}
       </p>
-      {busy && <Progress value={(100 * progress) / count} />}
+      {busy && !saveAmr && <Progress value={(100 * progress) / count} />}
       <DialogFooter>
         <Button variant="ghost" disabled={busy} onClick={cancel}>
           {ar ? "إلغاء" : "Cancel"}
