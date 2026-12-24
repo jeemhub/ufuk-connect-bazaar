@@ -10,6 +10,11 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useLanguage } from "@/i18n/LanguageContext";
 
+import { PdfStockPreview } from "./PdfStockPreview";
+import { quantity, type Report } from "@/features/stock/report";
+import type { ProductStock } from "@/features/stock/compare";
+import { readStock } from "@/features/stock/save";
+
 type Row = (string | number | null)[];
 
 /**
@@ -40,6 +45,7 @@ interface Props {
 export function ImportProductsDialog({ open, onOpenChange, onDone }: Props) {
   const { lang } = useLanguage();
   const ar = lang === "ar";
+  const [pdf,setPdf] = useState<{ report: Report; products: ProductStock[] }>();
   const [fileName, setFileName] = useState("");
   const [rows, setRows] = useState<Row[]>([]);
   const [skipHeader, setSkipHeader] = useState(true);
@@ -52,14 +58,24 @@ export function ImportProductsDialog({ open, onOpenChange, onDone }: Props) {
   const [progress, setProgress] = useState(0);
 
   const reset = () => {
-    setFileName(""); setRows([]); setProgress(0);
+    setPdf(undefined); setFileName(""); setRows([]); setProgress(0);
     setNameCol(2); setStockCol(3); setCostCol(4); setSkipHeader(true); setZeroMissing(true);
   };
 
   const handleFile = async (file: File) => {
     if (!file) return;
+    reset();
     setParsing(true);
+    const isPdf = /\.pdf$/i.test(file.name) || file.type === "application/pdf";
     try {
+      if (isPdf) {
+        const { readPdf } = await import("@/features/stock/readPdf");
+        const report = await readPdf(file);
+        const products = await readStock();
+        setFileName(file.name);
+        setPdf({report, products});
+        return;
+      }
       const XLSX = await import("xlsx");
       const buf = await file.arrayBuffer();
       // codepage 1256 = Arabic (Windows). Helps when .xls files were saved with legacy encoding.
@@ -72,8 +88,10 @@ export function ImportProductsDialog({ open, onOpenChange, onDone }: Props) {
       );
       setFileName(file.name);
       setRows(fixed as Row[]);
-    } catch (e: any) {
-      toast.error(e?.message || (ar ? "تعذّر قراءة الملف" : "Failed to read file"));
+    } catch (e) {
+      toast.error(isPdf ? (ar ? "تعذّر التحقق من تقرير جرد المواد أو قائمة المنتجات. تأكد من اكتمال الصفحات والاتصال." :
+        "Cannot verify the inventory PDF or catalog. Check the report and connection.") :
+        e instanceof Error ? e.message : (ar ? "تعذّر قراءة الملف" : "Failed to read file"));
     } finally {
       setParsing(false);
     }
@@ -93,11 +111,19 @@ export function ImportProductsDialog({ open, onOpenChange, onDone }: Props) {
       const name = String(r[nameCol - 1] ?? "").trim();
       if (!name) continue;
       const stockRaw = r[stockCol - 1];
-      const stockNum = parseInt(String(stockRaw ?? "0").replace(/[^\d-]/g, ""), 10);
+      let stockNum: number;
+      try {
+        stockNum = Math.floor(quantity(String(stockRaw ?? "").trim()));
+        if (stockNum > 2147483647) throw Error("Overflow");
+      } catch {
+        toast.error(ar ? `تأكد من رصيد المادة ${name}` : `Invalid stock for ${name}`);
+        setImporting(false);
+        return;
+      }
       const costRaw = costCol > 0 ? r[costCol - 1] : null;
       const costNum = Number(String(costRaw ?? "").replace(/[^\d.-]/g, ""));
       incoming.set(name, {
-        stock: Number.isFinite(stockNum) ? stockNum : 0,
+        stock: stockNum,
         cost_usd: costRaw != null && String(costRaw).trim() !== "" && Number.isFinite(costNum)
           ? Math.round(costNum * 100) / 100
           : null,
@@ -118,11 +144,11 @@ export function ImportProductsDialog({ open, onOpenChange, onDone }: Props) {
       let doneChunks = 0;
       const runChunk = async (chunk: typeof items) => {
         const { data, error } = await supabase.rpc("bulk_upsert_products_by_name_data", {
-          items: chunk as any,
+          items: chunk,
         });
         if (error) { fail += chunk.length; }
         else {
-          const row: any = Array.isArray(data) ? data[0] : data;
+          const row = Array.isArray(data) ? data[0] : data;
           updated += Number(row?.updated_count ?? 0);
           inserted += Number(row?.inserted_count ?? 0);
         }
@@ -140,8 +166,8 @@ export function ImportProductsDialog({ open, onOpenChange, onDone }: Props) {
           }
         })
       );
-    } catch (e: any) {
-      toast.error(e?.message || (ar ? "فشل الاستيراد" : "Import failed"));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : (ar ? "فشل الاستيراد" : "Import failed"));
       setImporting(false);
       return;
     }
@@ -180,16 +206,16 @@ export function ImportProductsDialog({ open, onOpenChange, onDone }: Props) {
   };
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { onOpenChange(v); if (!v) reset(); }}>
-      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+    <Dialog open={open} onOpenChange={(v) => { if (importing || parsing) return; onOpenChange(v); if (!v) reset(); }}>
+      <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{ar ? "استيراد منتجات من Excel" : "Import products from Excel"}</DialogTitle>
+          <DialogTitle>{ar ? "استيراد الرصيد من PDF أو Excel" : "Import stock from PDF or Excel"}</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4">
-          <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed border-input bg-background p-6 text-sm text-muted-foreground hover:border-primary hover:text-primary">
+          {!pdf && <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed border-input bg-background p-6 text-sm text-muted-foreground hover:border-primary hover:text-primary">
             {parsing ? <Loader2 className="h-6 w-6 animate-spin" /> : <Upload className="h-6 w-6" />}
-            <span>{ar ? "اختر ملف .xlsx أو .xls" : "Choose .xlsx or .xls file"}</span>
+            <span>{ar ? "اختر تقرير جرد المواد PDF أو ملف Excel" : "Choose an inventory PDF or Excel file"}</span>
             {fileName && (
               <span className="flex items-center gap-1 text-xs text-foreground">
                 <FileSpreadsheet className="h-3.5 w-3.5" /> {fileName} — {rows.length} {ar ? "صف" : "rows"}
@@ -197,11 +223,15 @@ export function ImportProductsDialog({ open, onOpenChange, onDone }: Props) {
             )}
             <input
               type="file"
-              accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+              disabled={parsing || importing}
+              accept=".pdf,application/pdf,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
               className="hidden"
               onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) handleFile(f); }}
             />
-          </label>
+          </label>}
+          {pdf && <PdfStockPreview {...pdf} ar={ar} busy={importing} setBusy={setImporting}
+            cancel={() => { reset(); onOpenChange(false); }}
+            finish={() => { reset(); onDone(); onOpenChange(false); }} />}
 
           {rows.length > 0 && (
             <>
@@ -281,15 +311,15 @@ export function ImportProductsDialog({ open, onOpenChange, onDone }: Props) {
           )}
         </div>
 
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={importing}>
+        {!pdf && <DialogFooter>
+          <Button variant="ghost" onClick={() => { reset(); onOpenChange(false); }} disabled={importing || parsing}>
             {ar ? "إلغاء" : "Cancel"}
           </Button>
           <Button onClick={handleImport} disabled={importing || !validRows.length} className="bg-gradient-brand">
             {importing && <Loader2 className="me-2 h-4 w-4 animate-spin" />}
             {ar ? `استيراد ${validRows.length} منتج` : `Import ${validRows.length} products`}
           </Button>
-        </DialogFooter>
+        </DialogFooter>}
       </DialogContent>
     </Dialog>
   );
