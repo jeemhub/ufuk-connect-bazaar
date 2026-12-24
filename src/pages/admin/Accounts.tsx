@@ -2,6 +2,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useMemo } from "react";
 import {
   Archive,
+  Printer,
+  Download,
+  ArrowLeftRight,
   Receipt,
   ShoppingBag,
   Wallet,
@@ -29,11 +32,19 @@ import {
 import { listArchives, loadArchive, type Entry } from "@/features/alameer/api";
 import AlameerDialog from "@/components/admin/AlameerDialog";
 
+import { toast } from "sonner";
+import {
+  invoice,
+  movements,
+  movementSheet,
+  type Sheet,
+} from "@/features/alameer/documents";
 const tabs = [
   ["sale", "فواتير البيع", Receipt],
   ["shop", "فواتير المشتريات", ShoppingBag],
   ["mony", "الصندوق", Wallet],
   ["history", "السجلات السابقة", Archive],
+  ["movement", "حركة مادة", ArrowLeftRight],
 ] as const;
 type Tab = (typeof tabs)[number][0];
 const historyKeys: Key[] = [
@@ -97,6 +108,259 @@ const linesFor = (k: Key, r: Row, v: View) =>
     : undefined;
 const denomination = (r: Row) =>
   r.coin === 1 ? "USD" : r.coin === 2 ? "IQD" : fmt(r.coin);
+function PrintActions({ make }: { make: () => Sheet }) {
+  const [busy, setBusy] = useState(false);
+  async function run(print: boolean) {
+    const win = print ? window.open("", "_blank") : null;
+    if (print && !win) {
+      toast.error("اسمح بفتح نافذة الطباعة من المتصفح");
+      return;
+    }
+    if (win) {
+      win.opener = null;
+      win.document.body.textContent = "جارٍ تجهيز الطباعة…";
+    }
+    setBusy(true);
+    try {
+      const { output } = await import("@/features/alameer/print");
+      await output(make(), win);
+    } catch {
+      win?.close();
+      toast.error("تعذّر تجهيز المستند. راجع البيانات وحاول مجدداً.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Button disabled={busy} className="gap-2" onClick={() => run(true)}>
+        <Printer className="h-4 w-4" />
+        طباعة
+      </Button>
+      <Button
+        variant="outline"
+        disabled={busy}
+        className="gap-2"
+        onClick={() => run(false)}
+      >
+        <Download className="h-4 w-4" />
+        حفظ PDF
+      </Button>
+    </div>
+  );
+}
+function Movement({ data, v }: { data: Snapshot; v: View }) {
+  const [q, setQ] = useState(""),
+    [id, setId] = useState<number>(),
+    [kind, setKind] = useState<"sale" | "shop">("sale"),
+    [detail, setDetail] = useState<Row>(),
+    [from, setFrom] = useState(""),
+    [to, setTo] = useState(""),
+    [page, setPage] = useState(0);
+  const item = v.stock.find((i) => i.no === id);
+  const tokens = q.trim().toLowerCase().split(/\s+/);
+  const options = v.stock.filter((i) =>
+    tokens.every((t) =>
+      (i.name + " " + i.no + " " + i.code).toLowerCase().includes(t),
+    ),
+  );
+  const rows = useMemo(
+    () =>
+      id == null
+        ? []
+        : movements(data, v, id, kind).filter(
+            (m) => (!from || m.cells[1] >= from) && (!to || m.cells[1] <= to),
+          ),
+    [data, v, id, kind, from, to],
+  );
+  const sheet = movementSheet(item?.name || "", kind, rows, id);
+  return (
+    <div className="space-y-4">
+      <label htmlFor="material-search" className="text-sm font-semibold">
+        اختر المادة لعرض حركتها في نسخة الأرشيف المحددة
+      </label>
+      <div className="flex gap-2">
+        <Input
+          id="material-search"
+          autoComplete="off"
+          placeholder="اكتب جزءاً من اسم المادة أو الرمز أو الرقم الداخلي"
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setId(undefined);
+            setPage(0);
+          }}
+        />
+        {q && (
+          <Button
+            variant="outline"
+            onClick={() => {
+              setId(undefined);
+              setQ("");
+              setPage(0);
+            }}
+          >
+            مسح
+          </Button>
+        )}
+      </div>
+      {!item && q.trim() && (
+        <div className="max-h-64 divide-y overflow-auto rounded-lg border">
+          {options.map((i) => (
+            <button
+              className="flex w-full flex-wrap items-center justify-between gap-2 p-3 text-start text-sm hover:bg-muted focus:bg-muted"
+              key={i.no}
+              onClick={() => {
+                setId(i.no);
+                setQ(i.name);
+                setPage(0);
+              }}
+            >
+              <bdi>{i.name}</bdi>
+              <span className="text-xs text-muted-foreground">
+                رقم {i.no} · الرمز <bdi>{i.code || "—"}</bdi>
+              </span>
+            </button>
+          ))}
+          {!options.length && <p className="p-4">لم نجد مادة مطابقة</p>}
+        </div>
+      )}
+      {item && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/60 p-3">
+            <div>
+              <strong>
+                <bdi>{item.name}</bdi>
+              </strong>
+              <p className="text-sm">
+                رقم المادة {item.no} · الرصيد {fmt(item.quantity)}
+              </p>
+            </div>
+            {rows.length > 0 && <PrintActions make={() => sheet} />}
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            {(["sale", "shop"] as const).map((k) => (
+              <Button
+                key={k}
+                variant={kind === k ? "default" : "outline"}
+                onClick={() => {
+                  setKind(k);
+                  setPage(0);
+                }}
+              >
+                {k === "sale" ? "المبيعات" : "المشتريات"}
+              </Button>
+            ))}
+            <label className="text-xs">
+              من تاريخ
+              <Input
+                type="date"
+                value={from}
+                onChange={(e) => {
+                  setFrom(e.target.value);
+                  setPage(0);
+                }}
+              />
+            </label>
+            <label className="text-xs">
+              إلى تاريخ
+              <Input
+                type="date"
+                value={to}
+                onChange={(e) => {
+                  setTo(e.target.value);
+                  setPage(0);
+                }}
+              />
+            </label>
+            {(from || to) && (
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setFrom("");
+                  setTo("");
+                  setPage(0);
+                }}
+              >
+                كل التواريخ
+              </Button>
+            )}
+          </div>
+          <p className="text-sm">
+            {new Set(rows.map((m) => m.r.shop_no)).size} فاتورة · مجموع الكميات{" "}
+            {sheet.summary[0][1]} · سعر الوحدة المسجل قبل خصم الفاتورة
+          </p>
+          <div className="overflow-auto rounded-xl border">
+            <table className="w-full whitespace-nowrap text-sm">
+              <thead className="bg-muted">
+                <tr>
+                  {[...sheet.headers, ""].map((h) => (
+                    <th key={h} className="p-3 text-start">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows
+                  .slice(page * 25, page * 25 + 25)
+                  .map(({ l, r, cells }) => (
+                    <tr className="border-t" key={String(l.auto_seq)}>
+                      {cells.map((s, i) => (
+                        <td
+                          key={i}
+                          className={
+                            "p-3 " + (i === 4 ? "font-bold text-primary" : "")
+                          }
+                        >
+                          <bdi>{s}</bdi>
+                        </td>
+                      ))}
+                      <td>
+                        <Button variant="link" onClick={() => setDetail(r)}>
+                          عرض الفاتورة
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+            {!rows.length && (
+              <p className="p-6 text-center">
+                {from && to && from > to
+                  ? "تاريخ البداية بعد النهاية"
+                  : "لا توجد حركة مطابقة في هذه النسخة"}
+              </p>
+            )}
+          </div>
+          {rows.length > 25 && (
+            <div className="flex justify-between">
+              <Button disabled={!page} onClick={() => setPage(page - 1)}>
+                السابق
+              </Button>
+              {page + 1} / {Math.ceil(rows.length / 25)}
+              <Button
+                disabled={(page + 1) * 25 >= rows.length}
+                onClick={() => setPage(page + 1)}
+              >
+                التالي
+              </Button>
+            </div>
+          )}
+          {detail && (
+            <Details
+              kind={kind}
+              r={detail}
+              v={v}
+              close={() => setDetail(undefined)}
+            />
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function Details({
   r,
   kind,
@@ -230,6 +494,14 @@ function Details({
               </div>
             ))}
         </details>
+        {lines && (kind === "sale" || kind === "shop") && (
+          <footer className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t bg-background py-3">
+            <span className="text-sm font-semibold">
+              فاتورة أفق البصرة · A4
+            </span>
+            <PrintActions make={() => invoice(kind, r, v)} />
+          </footer>
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -538,7 +810,7 @@ export default function Accounts() {
         </label>
       )}
       <Tabs dir="rtl" value={tab} onValueChange={(x) => setTab(x as Tab)}>
-        <TabsList className="grid h-auto grid-cols-2 gap-1 p-1.5 lg:grid-cols-4">
+        <TabsList className="grid h-auto grid-cols-2 gap-1 p-1.5 lg:grid-cols-5">
           {tabs.map(([key, title, Icon]) => (
             <TabsTrigger
               className="gap-1 whitespace-normal px-1 py-3 text-xs sm:gap-2 sm:text-sm"
@@ -547,7 +819,7 @@ export default function Accounts() {
             >
               <Icon className="hidden h-4 w-4 sm:block" />
               {title}
-              {data && (
+              {data && key !== "movement" && (
                 <span className="rounded-md bg-primary/10 px-1.5 text-primary">
                   {key === "history"
                     ? historyKeys.reduce(
@@ -592,7 +864,11 @@ export default function Accounts() {
                   ))}
                 </div>
               )}
-              <Records key={selected + kind} data={data} kind={kind} v={v} />
+              {kind === "movement" ? (
+                <Movement key={selected} data={data} v={v} />
+              ) : (
+                <Records key={selected + kind} data={data} kind={kind} v={v} />
+              )}
             </>
           )}
         </TabsContent>

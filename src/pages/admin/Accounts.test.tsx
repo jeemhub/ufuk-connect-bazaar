@@ -46,11 +46,11 @@ function tab(name: RegExp) {
   fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0 });
 }
 describe("Accounts", () => {
-  it("shows four tabs with an empty archive", async () => {
+  it("shows five tabs with an empty archive", async () => {
     vi.mocked(listArchives).mockResolvedValue([]);
     render(<Accounts />);
     await screen.findByText(/لا توجد نسخة/);
-    expect(screen.getAllByRole("tab")).toHaveLength(4);
+    expect(screen.getAllByRole("tab")).toHaveLength(5);
     expect(loadArchive).not.toHaveBeenCalled();
   });
   it("separates invoices sharing an ID, cash and history", async () => {
@@ -71,6 +71,17 @@ describe("Accounts", () => {
       expect(d.getByText(total)).toBeInTheDocument();
       fireEvent.click(d.getByText("Close"));
     }
+    tab(/حركة مادة/);
+    fireEvent.change(screen.getByLabelText(/اختر المادة/), {
+      target: { value: "cab" },
+    });
+    fireEvent.click(screen.getByText("Cable"));
+    expect(screen.getByText("13,000 IQD")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("عرض الفاتورة"));
+    expect(
+      within(screen.getByRole("dialog")).getByText("حفظ PDF"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Close"));
     tab(/الصندوق/);
     expect(screen.getByText("M-1")).toBeInTheDocument();
     expect(screen.getByText("17 IQD")).toBeInTheDocument();
